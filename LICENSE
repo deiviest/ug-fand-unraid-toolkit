@@ -19,3 +19,14 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+---
+
+The EC helper functions in ug-fand-release.sh and ug-fand-mon.sh (pw, pr, ecw,
+ec_wr, ec_rd) and parts of start.sh are derived from ug-fand
+(https://github.com/Reevoy24/ugreen-idx6011-panel), released under the MIT License:
+
+Copyright (c) 2026 Sebastian Kowski
+Portions copyright (c) Adam Conway (original ug-paneld project)
+
+The permission notice above applies to those portions as well.

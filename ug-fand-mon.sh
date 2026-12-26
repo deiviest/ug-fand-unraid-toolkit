@@ -5,7 +5,7 @@
 # what the STOCK firmware fan curve actually does during heavy work
 # Useful to design your own ug-fand curve.
 #
-# SAFETY — this tool DOES NOT and CANNOT change the fans:
+# SAFETY — this tool never writes a fan register:
 #   * It uses ONLY the EC READ command (0x80) to read the tachometer bytes. There is
 #     deliberately NO ec_write / no 0x81 / no fan-duty write anywhere in this file.
 #     (Writing 0x80+address to the EC command/data ports is the standard EC-RAM READ
@@ -24,6 +24,9 @@
 set -u
 
 INTERVAL="${1:-10}"
+case "$INTERVAL" in ""|*[!0-9]*) echo "interval must be a whole number of seconds"; exit 1 ;; esac
+[ "$INTERVAL" -ge 1 ] || { echo "interval must be at least 1 second"; exit 1; }
+CSV_MAX=$((20 * 1024 * 1024))   # /var/log is RAM on Unraid: rotate to .1 past 20 MB
 CSV="${UGMON_CSV:-/var/log/ug-fand-mon.csv}"
 STATUS_DIR=/run/ug-fand-mon
 STATUS="$STATUS_DIR/status"
@@ -32,12 +35,14 @@ LOCK=/run/ug-ec.lock          # share ug-fand's EC lock (serialize EC reads if i
 [ "$(id -u)" = "0" ] || { echo "run as root"; exit 1; }
 [ -e /dev/port ]      || { echo "/dev/port missing — cannot read EC ports"; exit 1; }
 case "$(cat /sys/class/dmi/id/product_name 2>/dev/null)" in
-    *iDX6011*) : ;;
-    *) echo "not an iDX6011 (DMI product_name) — refusing"; exit 2 ;;
+    *Pro*) echo "this is an iDX6011 Pro: its tachs are not at 0x96/0x98 — refusing"; exit 2 ;;
+    *iDX6011*|*iDX6012*) : ;;
+    *) echo "not a non-Pro iDX6011 (DMI product_name) — refusing"; exit 2 ;;
 esac
 
 pr()  { dd if=/dev/port bs=1 count=1 skip="$1" 2>/dev/null | od -An -tu1 | tr -d ' '; }
-pw()  { printf "$(printf '\\x%02x' "$2" 2>/dev/null)" | dd of=/dev/port bs=1 count=1 seek="$1" conv=notrunc 2>/dev/null; }
+# Octal escape: correct in any POSIX sh (a \x escape is a bash extension; dash writes the literal text).
+pw()  { printf "\\$(printf '%03o' "$2")" | dd of=/dev/port bs=1 count=1 seek="$1" conv=notrunc 2>/dev/null; }
 EC_SC=$((0x66)); EC_DATA=$((0x62))
 ecw()   { _m=$1; _w=$2; for _i in $(seq 1 300); do _s=$(pr $EC_SC); [ $((( _s & _m ) != 0)) -eq "$_w" ] && return 0; done; return 1; }
 # READ-ONLY EC access (command 0x80). NO write command (0x81) exists in this script.
@@ -100,6 +105,9 @@ while [ "$running" = "1" ]; do
     fi
     sf1=${f%%|*}; sf2=${f##*|}
     disks=$(disk_line); DISK_MAX=${disks%%|*}; disks=${disks#*|}
+    if [ "$(stat -c %s "$CSV" 2>/dev/null || echo 0)" -gt "$CSV_MAX" ]; then
+        mv -f "$CSV" "$CSV.1"; echo "ts,cpu_c,nvme_c,sysfan1_rpm,sysfan2_rpm,maxdisk_c,disk_detail" > "$CSV"
+    fi
     printf '%s,%s,%s,%s,%s,%s,%s\n' "$ts" "$cpu" "$nvme" "$sf1" "$sf2" "$DISK_MAX" "$disks" >> "$CSV"
     # live snapshot for dashboards / a quick look
     {
