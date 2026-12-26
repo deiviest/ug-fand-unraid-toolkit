@@ -1,10 +1,11 @@
 #!/bin/bash
 # Runs every failure scenario in a throwaway Linux namespace: fake root, tmpfs over
-# /run, /boot, /var/log, /usr/local/{bin,sbin} and /sys/class, and a stub ug-fand.
+# /run, /boot, /var/log, /usr/local and /sys/class, a private copy of /etc, and a stub ug-fand.
 # The real files stay read-only to the tests: run them as a NORMAL user (they refuse
 # real root, so run them on a desktop Linux box, not on the NAS itself).
 # Needs: util-linux unshare with unprivileged user namespaces, bash, dash or sh.
 set -u
+[ "$(id -u)" != 0 ] || { echo "run the tests as a normal user, not root"; exit 1; }
 D="$(cd "$(dirname "$0")" && pwd)"
 fails=0
 for t in release_dmi sup_exit2 sup_crashloop sup_crashloop_fail wd_relaunch wd_hang \

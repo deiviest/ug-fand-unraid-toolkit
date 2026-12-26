@@ -49,7 +49,7 @@ if [ "$_ok" != 0 ]; then
     echo "       The watchdog retries every minute; power-cycle the NAS if it keeps failing, then re-run this."
     exit 1
 fi
-rm -f /run/ug-fand.release-pending /run/ug-fand.notified /run/ug-fand.stale-count
+rm -f /run/ug-fand.release-pending /run/ug-fand.notified /run/ug-fand.stale-count /run/ug-fand.hangs
 
 # 3) remove the go-hook block: exactly one begin and one end marker, begin before
 #    end, a dated backup that must succeed, and a non-empty result.

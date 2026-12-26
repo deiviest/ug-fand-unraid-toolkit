@@ -9,13 +9,15 @@ read -r _in _out _len < /proc/self/uid_map
 # Real root inside the namespace could still write the real files if a mount
 # failed. Run the tests as a normal user (then real files are read-only anyway).
 [ "$_out" != 0 ] || { echo "refusing: run the tests as a normal user, not root"; exit 1; }
+# tests/run.sh starts this as PID 1 of a fresh PID namespace.
+[ "$$" = 1 ] || { echo "refusing: use tests/run.sh"; exit 1; }
 T=$(cd "$(dirname "$0")/.." && pwd)
 for d in /run /boot /var/log /usr/local /sys/class; do
     mount -t tmpfs t "$d" && [ "$(stat -f -c %T "$d")" = tmpfs ] || { echo "FAIL could not mount tmpfs on $d"; exit 1; }
 done
 mkdir -p /usr/local/bin /usr/local/sbin
 # start.sh writes /etc/ug-fand/config: give it a private copy of /etc.
-_etc=$(mktemp -d); cp -r /etc/. "$_etc" 2>/dev/null
+_etc=$(mktemp -d -p /run); cp -r /etc/. "$_etc" 2>/dev/null
 mount --bind "$_etc" /etc && mkdir -p /etc/ug-fand || { echo "FAIL could not bind a private /etc"; exit 1; }
 mkdir -p /sys/class/dmi/id; echo "${BOARD:-iDX6011}" > /sys/class/dmi/id/product_name
 P=/boot/config/ug-fand; mkdir -p $P

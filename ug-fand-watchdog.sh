@@ -42,8 +42,9 @@ supervisor_dead() { flock -n "$LOCK" true 2>/dev/null; }
 # Wait up to 5 s: the supervisor holds the lock for a moment while it winds down.
 release_locked() { [ -f "$RELEASE" ] && flock -w 5 -E 99 "$LOCK" sh "$RELEASE" >>"$LOG" 2>&1; }
 
-# Uninstalled, but this User Script was left behind: nothing to watch.
-[ -f "$PERSIST/start.sh" ] || [ -f "$RELEASE_PENDING" ] || exit 0
+# Uninstalled, but this User Script was left behind: nothing to watch. (A flash drive
+# that dropped out still leaves the rootfs copy of the release script: keep watching.)
+[ -f "$PERSIST/start.sh" ] || [ -f "$RELEASE" ] || [ -f "$RELEASE_PENDING" ] || exit 0
 
 # The supervisor stopped but could not hand the fans to the firmware (enable=1 at
 # the last duty). Retry every minute until the EC accepts it.
@@ -73,8 +74,13 @@ fi
 # Lock FREE = no supervisor (and no daemon, which inherits the lock): release, relaunch.
 if supervisor_dead; then
     echo "$(date) watchdog: supervisor not running -> release (enable=0) + relaunch" >>"$LOG"
-    release_locked
-    [ "$?" = 99 ] && exit 0     # a supervisor started meanwhile
+    release_locked; rc=$?
+    [ "$rc" = 99 ] && exit 0     # a supervisor started meanwhile
+    if [ "$rc" = 4 ]; then       # wrong board: start.sh refuses too, so do not retry every minute
+        once wrongboard warning "ug-fand not supported here" "This board is not a non-Pro iDX6011. Remove the ug-fand-watchdog User Script."
+        exit 0
+    fi
+    [ -f "$PERSIST/start.sh" ] || exit 0    # flash drive gone: released, nothing to relaunch from
     sh "$PERSIST/start.sh" >>"$LOG" 2>&1
     # At most one notification per hour, so a supervisor that dies every minute cannot flood.
     if [ ! -f "$RELAUNCHED" ] || [ $(( $(date +%s) - $(stat -c %Y "$RELAUNCHED") )) -ge 3600 ]; then
