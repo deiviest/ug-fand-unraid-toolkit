@@ -18,6 +18,7 @@ RELEASE_PENDING=/run/ug-fand.release-pending
 NOTIFIED=/run/ug-fand.notified           # one line per alert already sent (tmpfs; start.sh clears it)
 RELAUNCHED=/run/ug-fand.relaunch-notified   # mtime = last "relaunched" alert
 STALE_COUNT=/run/ug-fand.stale-count     # consecutive passes with a stale status file
+HANGS=/run/ug-fand.hangs                 # epoch of each hang restart (last 30 min)
 STATUS=/run/ug-fand/status               # the daemon rewrites it every few seconds
 STALE_S=180
 NOTIFY=/usr/local/emhttp/webGui/scripts/notify
@@ -38,7 +39,11 @@ supervisor_dead() { flock -n "$LOCK" true 2>/dev/null; }
 # Release while HOLDING the launcher lock, so a start.sh arriving in the middle cannot
 # bring up a daemon while enable=0 is being written. rc 99 = a supervisor took the lock;
 # rc 4 = not a non-Pro iDX6011, nothing to release.
-release_locked() { [ -f "$RELEASE" ] && flock -n -E 99 "$LOCK" sh "$RELEASE" >>"$LOG" 2>&1; }
+# Wait up to 5 s: the supervisor holds the lock for a moment while it winds down.
+release_locked() { [ -f "$RELEASE" ] && flock -w 5 -E 99 "$LOCK" sh "$RELEASE" >>"$LOG" 2>&1; }
+
+# Uninstalled, but this User Script was left behind: nothing to watch.
+[ -f "$PERSIST/start.sh" ] || [ -f "$RELEASE_PENDING" ] || exit 0
 
 # The supervisor stopped but could not hand the fans to the firmware (enable=1 at
 # the last duty). Retry every minute until the EC accepts it.
@@ -67,7 +72,6 @@ fi
 
 # Lock FREE = no supervisor (and no daemon, which inherits the lock): release, relaunch.
 if supervisor_dead; then
-    [ -f "$PERSIST/start.sh" ] || exit 0    # uninstalled but this User Script was left behind
     echo "$(date) watchdog: supervisor not running -> release (enable=0) + relaunch" >>"$LOG"
     release_locked
     [ "$?" = 99 ] && exit 0     # a supervisor started meanwhile
@@ -84,7 +88,7 @@ fi
 # holds the lock, so the check above cannot see it.
 [ -f "$STATUS" ] || exit 0
 age=$(( $(date +%s) - $(stat -c %Y "$STATUS") ))
-n=$(cat "$STALE_COUNT" 2>/dev/null); n=${n:-0}
+n=$(cat "$STALE_COUNT" 2>/dev/null); case "$n" in ""|*[!0-9]*) n=0 ;; esac
 if [ "$age" -le "$STALE_S" ]; then
     if [ "$n" -gt 0 ]; then
         rm -f "$STALE_COUNT"
@@ -95,6 +99,13 @@ if [ "$age" -le "$STALE_S" ]; then
     exit 0
 fi
 
+# A daemon that hangs again soon after each restart never stays stale for 3 passes
+# in a row. Count hang restarts in the last 30 min: the 3rd one escalates too.
+if [ "$n" = 0 ]; then
+    now=$(date +%s)
+    { awk -v c=$((now - 1800)) '$1 >= c' "$HANGS" 2>/dev/null; echo "$now"; } > "$HANGS.tmp" && mv -f "$HANGS.tmp" "$HANGS"
+    [ "$(wc -l < "$HANGS")" -ge 3 ] && n=2
+fi
 echo $((n + 1)) > "$STALE_COUNT"
 case "$n" in
     0)  # first pass: a normal restart (the supervisor relaunches it in 2 s)

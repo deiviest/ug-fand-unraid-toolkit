@@ -1,13 +1,15 @@
 #!/bin/bash
 # Runs every failure scenario in a throwaway Linux namespace: fake root, tmpfs over
 # /run, /boot, /var/log, /usr/local/{bin,sbin} and /sys/class, and a stub ug-fand.
-# Nothing touches the real EC, the real /boot or running processes.
+# The real files stay read-only to the tests: run them as a NORMAL user (they refuse
+# real root, so run them on a desktop Linux box, not on the NAS itself).
 # Needs: util-linux unshare with unprivileged user namespaces, bash, dash or sh.
 set -u
 D="$(cd "$(dirname "$0")" && pwd)"
 fails=0
 for t in release_dmi sup_exit2 sup_crashloop sup_crashloop_fail wd_relaunch wd_hang \
-         wd_hang_recover start_stray uninst_ok uninst_reversed uninst_releasefail uninst_slowexit; do
+         wd_hang_recover wd_hang_cycle start_stray start_pro uninst_ok uninst_reversed \
+         uninst_releasefail uninst_slowexit uninst_lockbusy; do
     r=0; [ "$t" = release_dmi ] && r=1
     out=$(REAL_RELEASE=$r unshare -rmpf --mount-proc bash "$D/scenario.sh" "$t" 2>&1 | grep -E '^(PASS|FAIL)')
     echo "$out"

@@ -8,7 +8,7 @@ This toolkit wraps the daemon so that a failure ends with either a working daemo
 
 1. `ug-fand-supervisor.sh` restarts the daemon about 2 s after it exits. If `ug-fand` refuses to start (exit code 2: not an iDX6011), it stops without touching the EC. If the daemon dies 5 times in a row, each run under 60 s, it hands the fans back to the firmware and stops. A stop leaves a tombstone in `/run`, so nothing restarts it in a loop.
 2. `ug-fand-release.sh` writes 0 to the enable and duty registers (`0x9C`-`0x9F`) and reads `0x9C` and `0x9E` back. That's the only thing that returns control to the firmware: a clean exit of `ug-fand` leaves the fans at 70% with `enable=1`. It checks DMI first and refuses, writing nothing, on any board that isn't a non-Pro iDX6011. If the release fails, the supervisor retries it 5 times, then leaves a marker for the watchdog.
-3. `ug-fand-watchdog.sh` runs every minute as a User Script. If the supervisor is gone, it releases the fans and relaunches it. If the daemon hangs (status file older than 180 s), it restarts it, then kills it with `SIGKILL`, and if it still hangs, stops everything and releases the fans. It also keeps retrying a failed release, and raises Unraid notifications. It checks the supervisor's lock, not `pgrep`, so it never fights a live supervisor.
+3. `ug-fand-watchdog.sh` runs every minute as a User Script. If neither the supervisor nor the daemon is running, it releases the fans and relaunches them. If the daemon hangs (status file older than 180 s), it restarts it, then kills it with `SIGKILL`, and if it still hangs, stops everything and releases the fans. The same happens when the daemon hangs again after each restart: the third hang restart within 30 minutes stops it. It also keeps retrying a failed release, and raises Unraid notifications. It checks the supervisor's lock, not `pgrep`, so it never fights a live supervisor.
 4. `start.sh` launches one supervisor under `flock`, from `/boot/config/go`. Running it twice is harmless. It also copies the release script to the rootfs, so a release still works if the flash drive drops out, and it stops a `ug-fand` that something started outside the toolkit.
 5. `uninstall.sh` stops everything, waits for the daemon to really exit, releases the fans, and removes the `go` block and all of `/boot/config/ug-fand` (config included). If the release fails, it stops before deleting anything. It only edits `go` with exactly one begin marker before one end marker, after a dated backup.
 6. `ug-fand-mon.sh` is a read-only monitor. It logs CPU, NVMe and disk temperatures plus fan RPM to CSV. It only uses the EC read command, and it reads disks with `smartctl -n standby`, so sleeping HDDs stay asleep.
@@ -17,13 +17,23 @@ This toolkit wraps the daemon so that a failure ends with either a working daemo
 
 ## Status
 
-The supervisor, release, start and uninstall logic has run 24/7 on my iDX6011 since August 2026: Unraid 7.3.x, 2 HDDs that spin down, 2 NVMe drives, `ug-fand` 1.1.1 and now 1.1.2. I tested a stop, a release with readback, a crashloop stop (with a stub binary) and a relaunch on the real machine.
+My iDX6011 has run this design 24/7 since August 2026: Unraid 7.3.x, 2 HDDs that spin down, 2 NVMe drives, `ug-fand` 1.1.1 and, since December, 1.1.2. On the real machine I tested a stop, a release with readback, a crashloop stop (with a stub binary) and a relaunch. This published revision adds the hardening from a code review (DMI guards, hang escalation, a safer uninstaller); it's covered by the tests below, and my NAS moves to it next.
 
-My own watchdog sends its alerts to Telegram. The one here uses Unraid notifications instead, and adds the hang escalation. Those parts, and every failure path, are covered by `tests/run.sh`: 12 scenarios with a stub daemon in a throwaway namespace (crashloop, failed release, dead supervisor, hung daemon, stray daemon, slow exit, broken `go` markers). The path where the real EC refuses the release can't be forced safely, so it's only tested that way.
+My own watchdog sends its alerts to Telegram. The one here uses Unraid notifications instead, and adds the hang escalation. Those parts and the main failure paths are covered by `tests/run.sh`: 15 scenarios with a stub daemon in a throwaway namespace (crashloop, failed release, dead supervisor, hung daemon, repeated hangs, stray daemon, wrong board, slow exit, busy lock, broken `go` markers). Run it as a normal user on any Linux box with user namespaces. The path where the real EC refuses the release can't be forced safely, so it's only tested that way.
 
 **Non-Pro only.** The Pro uses other fan registers (`0xB0`-`0xB7`). The release script refuses to run on it.
 
-Before you rely on it, check once on your box that `enable=0` really hands the fans back: stop ug-fand, run the release, and watch the RPM follow load with `ug-fand-mon.sh`. It did on mine.
+Before you rely on it, check once on your box that `enable=0` really hands the fans back. Stop the supervisor too, or it restarts the daemon in 2 s:
+
+```sh
+touch /run/ug-fand.stopped                      # keeps the watchdog from relaunching it
+pkill -f '[u]g-fand-supervisor'; pkill -x ug-fand; sleep 3
+sh /boot/config/ug-fand/ug-fand-release.sh      # expect "released: ... readback 0x9C=0 0x9E=0"
+sh /boot/config/ug-fand/ug-fand-mon.sh 5        # RPM should now follow the firmware curve
+sh /boot/config/ug-fand/start.sh                # back to ug-fand
+```
+
+It did on mine.
 
 ## Install
 

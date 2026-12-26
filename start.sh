@@ -4,6 +4,13 @@
 # detached supervisor (ug-fand-supervisor.sh) under an flock, so re-running this
 # (by hand or from the watchdog) never starts a second supervisor.
 set -u
+# Non-Pro iDX6011 only: the release script (the firmware handoff) knows only its
+# fan registers. On a Pro, use upstream's own package instead.
+case "$(cat /sys/class/dmi/id/product_name 2>/dev/null)" in
+    *Pro*)     echo "ug-fand toolkit: this is an iDX6011 Pro; not starting. Use upstream's package."; exit 1 ;;
+    *iDX6011*) : ;;
+    *)         echo "ug-fand toolkit: not an iDX6011; not starting."; exit 1 ;;
+esac
 DIR="$(cd "$(dirname "$0")" && pwd)"
 LOCK=/run/ug-fand.launcher.lock
 LOG=/var/log/ug-fand.log

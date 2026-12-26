@@ -31,7 +31,10 @@ fi
 
 # Hold the launcher lock from here on, so nothing can start a supervisor.
 exec 8>"$LOCK"
-flock -w 10 8 || { echo "ABORT: launcher lock busy. Nothing removed; re-run in a minute."; exit 1; }
+if ! flock -w 10 8; then
+    : > /run/ug-fand.release-pending   # the fans may be at 70% with enable=1: let the watchdog release them
+    echo "ABORT: launcher lock busy. Nothing removed; re-run in a minute."; exit 1
+fi
 
 # 2) hand the fans to the firmware (enable=0), with retries
 _ok=1; _t=0

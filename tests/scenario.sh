@@ -6,8 +6,17 @@ set -u
 # namespace (uid_map is "0 0 4294967295" on the real system, even for root).
 read -r _in _out _len < /proc/self/uid_map
 [ "$_len" != 4294967295 ] || { echo "refusing: not in a throwaway namespace (use tests/run.sh)"; exit 1; }
+# Real root inside the namespace could still write the real files if a mount
+# failed. Run the tests as a normal user (then real files are read-only anyway).
+[ "$_out" != 0 ] || { echo "refusing: run the tests as a normal user, not root"; exit 1; }
 T=$(cd "$(dirname "$0")/.." && pwd)
-for d in /run /boot /var/log /usr/local/sbin /usr/local/bin /sys/class; do mount -t tmpfs t $d; done
+for d in /run /boot /var/log /usr/local /sys/class; do
+    mount -t tmpfs t "$d" && [ "$(stat -f -c %T "$d")" = tmpfs ] || { echo "FAIL could not mount tmpfs on $d"; exit 1; }
+done
+mkdir -p /usr/local/bin /usr/local/sbin
+# start.sh writes /etc/ug-fand/config: give it a private copy of /etc.
+_etc=$(mktemp -d); cp -r /etc/. "$_etc" 2>/dev/null
+mount --bind "$_etc" /etc && mkdir -p /etc/ug-fand || { echo "FAIL could not bind a private /etc"; exit 1; }
 mkdir -p /sys/class/dmi/id; echo "${BOARD:-iDX6011}" > /sys/class/dmi/id/product_name
 P=/boot/config/ug-fand; mkdir -p $P
 cp $T/*.sh $P/; cp $T/config.example $P/config
@@ -18,6 +27,7 @@ echo "start $mode" >> /run/stub.log
 case $mode in
  exit2) exit 2;;
  crash) exit 1;;
+ frozen) trap 'exit 0' TERM; mkdir -p /run/ug-fand; touch /run/ug-fand/status; while :; do sleep 1; done;;
  stale) trap 'exit 0' TERM; mkdir -p /run/ug-fand; touch -d '-10 min' /run/ug-fand/status; while :; do sleep 1; done;;
  hang) trap '' TERM; mkdir -p /run/ug-fand; touch -d '-10 min' /run/ug-fand/status; while :; do sleep 1; done;;
  *) trap 'echo exit >> /run/stub.log; exit 0' TERM; mkdir -p /run/ug-fand; while :; do touch /run/ug-fand/status; sleep 1; done;;
@@ -33,10 +43,10 @@ calls(){ wc -l < /run/release-calls 2>/dev/null || echo 0; }
 WD="bash $P/ug-fand-watchdog.sh"
 case "$1" in
 release_dmi)
-  for b in "iDX6011 Pro" "SomeBoard" ; do echo "$b" > /sys/class/dmi/id/product_name
+  for b in "iDX6011 Pro" "iDX6012" "SomeBoard" ; do echo "$b" > /sys/class/dmi/id/product_name
     sh $P/ug-fand-release.sh >/dev/null; rc=$?; [ $rc = 4 ] && pass "release refuses '$b' (rc 4)" || fail "release '$b' rc=$rc"; done
   echo iDX6011 > /sys/class/dmi/id/product_name; sh $P/ug-fand-release.sh >/dev/null; rc=$?
-  [ $rc = 1 ] && pass "release on non-Pro reaches /dev/port check (rc 1, no port here)" || fail "non-Pro rc=$rc";;
+  { [ $rc = 1 ] || [ $rc = 2 ]; } && pass "release on non-Pro passes the DMI guard (rc $rc: no usable /dev/port here)" || fail "non-Pro rc=$rc";;
 sup_exit2)
   echo exit2 > /run/stub-mode; sh $P/start.sh >/dev/null; sleep 3
   [ -f /run/ug-fand.stopped ] && [ "$(calls)" = 0 ] && pass "exit 2 -> tombstone, no release" || fail "exit2 tomb=$(ls /run/ug-fand.stopped 2>&1) calls=$(calls)";;
@@ -92,4 +102,20 @@ echo release >> /run/order; echo call >> /run/release-calls; exit 0
 S
   sh $P/start.sh >/dev/null; sleep 2; sh $P/uninstall.sh >/dev/null
   [ "$(tr '\n' ' ' < /run/order)" = "late-exit release " ] && pass "slow daemon exit lands before the release" || fail "order=$(tr '\n' ' ' < /run/order)";;
+start_pro)
+  echo "iDX6011 Pro" > /sys/class/dmi/id/product_name
+  sh $P/start.sh >/dev/null; rc=$?; sleep 2
+  [ $rc = 1 ] && ! pgrep -x ug-fand >/dev/null && pass "start.sh refuses a Pro, no daemon" || fail "pro rc=$rc daemon=$(pgrep -x ug-fand)";;
+wd_hang_cycle)
+  echo frozen > /run/stub-mode; sh $P/start.sh >/dev/null
+  for i in 1 2 3; do
+    sleep 3; $WD; touch -d '-10 min' /run/ug-fand/status; $WD
+  done
+  sleep 2
+  [ -f /run/ug-fand.stopped ] && [ "$(calls)" = 1 ] && ! pgrep -x ug-fand >/dev/null && pass "daemon hanging after each restart -> stop + release on the 3rd" || fail "cycle calls=$(calls) tomb=$(ls /run/ug-fand.stopped 2>&1) hangs=$(wc -l < /run/ug-fand.hangs)";;
+uninst_lockbusy)
+  printf 'a\n# >>> ug-fand >>>\nx\n# <<< ug-fand <<<\n' > /boot/config/go
+  setsid flock /run/ug-fand.launcher.lock sleep 30 >/dev/null 2>&1 & sleep 1
+  sh $P/uninstall.sh >/dev/null; rc=$?
+  [ $rc = 1 ] && [ -d $P ] && [ -f /run/ug-fand.release-pending ] && pass "launcher lock busy -> abort, release left to the watchdog" || fail "lockbusy rc=$rc pending=$(ls /run/ug-fand.release-pending 2>&1)";;
 esac

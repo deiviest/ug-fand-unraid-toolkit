@@ -19,12 +19,12 @@
 set -u
 [ "$(id -u)" = "0" ] || { echo "run as root"; exit 1; }
 
-# Same rule as ug-fand's own non-Pro detection: product_name names an iDX6011 or
-# iDX6012 and is not a Pro.
+# Only the board these registers were verified on: DMI product_name contains
+# iDX6011 and not Pro (ug-fand itself accepts any iDX6011 and picks Pro or non-Pro).
 board=$(cat /sys/class/dmi/id/product_name 2>/dev/null)
 case "$board" in
     *Pro*)               echo "refusing: '$board' is a Pro (fans at 0xB0-0xB7); nothing written"; exit 4 ;;
-    *iDX6011*|*iDX6012*) : ;;
+    *iDX6011*)           : ;;
     *)                   echo "refusing: '$board' is not a non-Pro iDX6011; nothing written"; exit 4 ;;
 esac
 [ -e /dev/port ]      || { echo "/dev/port missing — cannot write EC ports"; exit 1; }

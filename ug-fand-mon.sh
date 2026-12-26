@@ -36,7 +36,7 @@ LOCK=/run/ug-ec.lock          # share ug-fand's EC lock (serialize EC reads if i
 [ -e /dev/port ]      || { echo "/dev/port missing — cannot read EC ports"; exit 1; }
 case "$(cat /sys/class/dmi/id/product_name 2>/dev/null)" in
     *Pro*) echo "this is an iDX6011 Pro: its tachs are not at 0x96/0x98 — refusing"; exit 2 ;;
-    *iDX6011*|*iDX6012*) : ;;
+    *iDX6011*) : ;;
     *) echo "not a non-Pro iDX6011 (DMI product_name) — refusing"; exit 2 ;;
 esac
 
