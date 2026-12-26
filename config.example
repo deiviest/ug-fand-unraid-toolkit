@@ -1,0 +1,7 @@
+mode=default
+interval=3
+disk_interval=30
+sys_crit=60
+cpu_crit=88
+cpu_default=0:15,60:15,70:38,78:71,86:100
+sys_default=0:25,44:25,48:50,52:80,56:100
