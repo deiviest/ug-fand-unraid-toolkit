@@ -126,7 +126,7 @@ case "$n" in
         : > "$STOP_TOMBSTONE"
         pkill -f '[u]g-fand-supervisor'; pkill -9 -x ug-fand; sleep 1
         if release_locked; then
-            notify alert "ug-fand stopped after hanging" "Restarting did not help. The firmware controls the fans. See /var/log/ug-fand.log, then run sh $PERSIST/start.sh."
+            once stopped alert "ug-fand stopped after hanging" "Restarting did not help. The firmware controls the fans. See /var/log/ug-fand.log, then run sh $PERSIST/start.sh."
         else
             : > "$RELEASE_PENDING"
             once release-failed alert "Fans stuck" \

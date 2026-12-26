@@ -18,6 +18,9 @@ LOG=/var/log/ug-fand.log
 # Running start.sh means "I want ug-fand running": clear the STOP tombstone the
 # supervisor leaves after a deliberate stop. The watchdog respects that
 # tombstone, so without this a stopped daemon could not restart until a reboot.
+# A status file left from before a long stop would look hung to the watchdog until the new daemon
+# writes it: refresh its date so the first pass after this start does not kill the new daemon.
+[ -f /run/ug-fand/status ] && touch /run/ug-fand/status
 rm -f /run/ug-fand.stopped /run/ug-fand.release-pending /run/ug-fand.notified /run/ug-fand.stale-count /run/ug-fand.hangs
 
 mkdir -p /etc/ug-fand
